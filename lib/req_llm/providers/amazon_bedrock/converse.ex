@@ -120,7 +120,8 @@ defmodule ReqLLM.Providers.AmazonBedrock.Converse do
 
   For :object operations, creates a synthetic "structured_output" tool to
   leverage unified tool calling for structured JSON output across all models.
-  With `anthropic_structured_output_mode: :json_schema`, sends the schema as
+  With `:json_schema` structured output (`structured_output_mode`, or
+  `anthropic_structured_output_mode` for Claude), sends the schema as
   `outputConfig.textFormat` instead, and the model answers in the message text.
   """
   def format_request(model_id, context, opts) do
@@ -229,7 +230,7 @@ defmodule ReqLLM.Providers.AmazonBedrock.Converse do
   defp ensure_no_cited_documents!(%{"messages" => messages} = request) do
     if Enum.any?(messages, &cites_document?/1) do
       invalid_part(
-        "anthropic_structured_output_mode: :json_schema cannot be combined with document citations"
+        "structured output (:json_schema mode) cannot be combined with document citations"
       )
     else
       request

@@ -200,10 +200,18 @@ Passed via `:provider_options` keyword:
 ### `anthropic_structured_output_mode`
 
 - **Type**: `:auto` | `:json_schema`
-- **Purpose**: How Claude answers `generate_object/4`. `:auto` forces a `structured_output` tool; `:json_schema` sends the schema as [structured output](https://docs.aws.amazon.com/bedrock/latest/userguide/structured-output.html) (`outputConfig.textFormat` on Converse, `output_config.format` on InvokeModel and bedrock-mantle), keeps the thinking and effort fields that the forced tool drops, and keeps the declared property order. It fails before sending on Converse with cited documents, which Bedrock does not combine with structured output. Bedrock compiles a new schema on its first use, which AWS says can take a few minutes: pass a longer `req_http_options: [receive_timeout: ...]` if that first request times out
+- **Purpose**: How Claude answers `generate_object/4` (other models: `structured_output_mode`). `:auto` forces a `structured_output` tool; `:json_schema` sends the schema as [structured output](https://docs.aws.amazon.com/bedrock/latest/userguide/structured-output.html) (`outputConfig.textFormat` on Converse, `output_config.format` on InvokeModel and bedrock-mantle), keeps the thinking and effort fields that the forced tool drops, and keeps the declared property order. It fails before sending on Converse with cited documents, which Bedrock does not combine with structured output. Bedrock compiles a new schema on its first use, which AWS says can take a few minutes: pass a longer `req_http_options: [receive_timeout: ...]` if that first request times out
 - **Tools**: in `:json_schema` mode the tools a request defines stay callable, so the model can answer with a tool call and no object. That includes the stub tools sent for a history that holds tool calls, which Bedrock requires. `:auto` forces the answer
 - **Default**: `:auto`
 - **Example**: `provider_options: [anthropic_structured_output_mode: :json_schema]`
+
+### `structured_output_mode`
+
+- **Type**: `:auto` | `:json_schema`
+- **Purpose**: How any Bedrock model answers `generate_object/4`, with the same two strategies as `anthropic_structured_output_mode`. Claude models follow `anthropic_structured_output_mode` when this is unset. Other models send `:json_schema` as `outputConfig.textFormat` on the bedrock-runtime Converse API, which the request uses unless `use_converse: false` is set, and the object is read from the message text, skipping reasoning blocks
+- **Support**: Bedrock answers a model without structured output support with a validation error. Each [model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html) lists "Structured outputs" among its supported features, for example Kimi K2.5, DeepSeek V3.2, GLM 5 and Mistral Large 3 on bedrock-runtime
+- **Default**: unset, which keeps tool calling for models other than Claude
+- **Example**: `provider_options: [structured_output_mode: :json_schema]`
 
 ### Prompt Caching
 

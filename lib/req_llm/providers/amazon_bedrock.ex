@@ -256,7 +256,21 @@ defmodule ReqLLM.Providers.AmazonBedrock do
 
       `:json_schema` fails before the request is sent on Converse with cited documents, which
       Bedrock does not combine with structured output. Defined tools stay callable, so the
-      model can answer with a tool call and no object.
+      model can answer with a tool call and no object. Applies to Claude only; use
+      `structured_output_mode` for other models.
+      """
+    ],
+    structured_output_mode: [
+      type: {:in, [:auto, :json_schema]},
+      doc: """
+      Structured output strategy for `:object` generation on any Bedrock model:
+      - `:auto` - best-effort tool calling
+      - `:json_schema` - grammar-constrained decoding through Bedrock structured output
+
+      Claude models follow `anthropic_structured_output_mode` when this is unset. Other models
+      send `:json_schema` as `outputConfig.textFormat` on the bedrock-runtime Converse API, which
+      a request uses unless `use_converse: false` is set. Bedrock answers a model that lacks
+      structured output support with a validation error; each model card lists the support.
       """
     ],
     service_tier: [
@@ -1584,11 +1598,17 @@ defmodule ReqLLM.Providers.AmazonBedrock do
       Keyword.put(
         opts,
         :anthropic_structured_output_mode,
-        AdapterHelpers.structured_output_mode(opts)
+        provider_option(opts, :structured_output_mode) ||
+          AdapterHelpers.structured_output_mode(opts)
       )
 
   defp put_structured_output_mode(opts, _model_family),
-    do: Keyword.put(opts, :anthropic_structured_output_mode, :auto)
+    do:
+      Keyword.put(
+        opts,
+        :anthropic_structured_output_mode,
+        provider_option(opts, :structured_output_mode) || :auto
+      )
 
   # Remove thinking from additional_model_request_fields after Options.process if needed
   # This is necessary because translate_options can't modify provider_options (they get restored)
@@ -1640,6 +1660,10 @@ defmodule ReqLLM.Providers.AmazonBedrock do
 
         cond do
           requires_converse or is_fallback_to_converse ->
+            true
+
+          model_family != "anthropic" and
+              provider_option(opts, :structured_output_mode) == :json_schema ->
             true
 
           has_tool_search ->
