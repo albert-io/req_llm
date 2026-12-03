@@ -81,6 +81,7 @@ defmodule ReqLLM.Providers.AmazonBedrock.StructuredOutputTest do
         schema = Jason.decode!(text_format["structure"]["jsonSchema"]["schema"])
 
         assert text_format["type"] == "json_schema"
+        assert text_format["structure"]["jsonSchema"]["name"] == "structured_output"
         assert schema["required"] == ["type", "text"]
         assert schema["additionalProperties"] == false
         assert body["toolConfig"] == nil
@@ -238,6 +239,7 @@ defmodule ReqLLM.Providers.AmazonBedrock.StructuredOutputTest do
           )
 
         assert text_format["type"] == "json_schema"
+        assert text_format["structure"]["jsonSchema"]["name"] == "structured_output"
         assert Enum.map(schema["properties"], &elem(&1, 0)) == ["type", "text"]
         assert schema["required"] == ["type", "text"]
         assert schema["additionalProperties"] == false
