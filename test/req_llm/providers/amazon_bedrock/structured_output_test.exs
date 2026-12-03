@@ -53,6 +53,156 @@ defmodule ReqLLM.Providers.AmazonBedrock.StructuredOutputTest do
     end
   end
 
+  describe "structured_output_mode: :json_schema" do
+    setup do
+      {:ok, compiled_schema} =
+        ReqLLM.Schema.compile(
+          type: [type: :string, required: true],
+          text: [type: :string, required: true]
+        )
+
+      {:ok,
+       compiled_schema: compiled_schema, context: Context.new([Context.user("Describe a city")])}
+    end
+
+    test "sends the schema as outputConfig.textFormat on Converse for a model other than Claude, buffered and streamed",
+         %{compiled_schema: compiled_schema, context: context} do
+      {:ok, model} = ReqLLM.model("amazon_bedrock:moonshotai.kimi-k2.5")
+      opts = structured_output_opts(compiled_schema, :json_schema, [])
+      {:ok, request} = AmazonBedrock.prepare_request(:object, model, context, opts)
+      {:ok, stream} = AmazonBedrock.attach_stream(model, context, opts, ReqLLM.Finch)
+
+      assert request.url.path =~ "/converse"
+      assert stream.path =~ "/converse-stream"
+
+      for body <- [request.body, stream.body] do
+        body = Jason.decode!(body, objects: :ordered_objects)
+        text_format = body["outputConfig"]["textFormat"]
+        schema = Jason.decode!(text_format["structure"]["jsonSchema"]["schema"])
+
+        assert text_format["type"] == "json_schema"
+        assert schema["required"] == ["type", "text"]
+        assert schema["additionalProperties"] == false
+        assert body["toolConfig"] == nil
+      end
+    end
+
+    test "reads the object from the message text after the reasoning on Converse", %{
+      compiled_schema: compiled_schema,
+      context: context
+    } do
+      {:ok, model} = ReqLLM.model("amazon_bedrock:moonshotai.kimi-k2.5")
+      opts = structured_output_opts(compiled_schema, :json_schema, [])
+      {:ok, request} = AmazonBedrock.prepare_request(:object, model, context, opts)
+
+      payload = %{
+        "output" => %{
+          "message" => %{
+            "role" => "assistant",
+            "content" => [
+              %{"reasoningContent" => %{"reasoningText" => %{"text" => "A city answer."}}},
+              %{"text" => ~s({"type":"text","text":"Hello"})}
+            ]
+          }
+        },
+        "stopReason" => "end_turn",
+        "usage" => %{"inputTokens" => 10, "outputTokens" => 5}
+      }
+
+      {_request, response} =
+        AmazonBedrock.decode_response({request, %Req.Response{status: 200, body: payload}})
+
+      assert response.body.object == %{"type" => "text", "text" => "Hello"}
+    end
+
+    test "routes a model whose family uses InvokeModel to Converse", %{
+      compiled_schema: compiled_schema,
+      context: context
+    } do
+      {:ok, model} = ReqLLM.model("amazon_bedrock:openai.gpt-oss-120b-1:0")
+
+      {:ok, converse} =
+        AmazonBedrock.prepare_request(
+          :object,
+          model,
+          context,
+          structured_output_opts(compiled_schema, :json_schema, [])
+        )
+
+      {:ok, invoke} =
+        AmazonBedrock.prepare_request(
+          :object,
+          model,
+          context,
+          structured_output_opts(compiled_schema, :json_schema, use_converse: false)
+        )
+
+      assert converse.url.path =~ "/converse"
+      converse_body = ReqLLM.Test.Helpers.json_body(converse)
+      assert converse_body["outputConfig"]["textFormat"]["type"] == "json_schema"
+      assert converse_body["toolConfig"] == nil
+
+      assert invoke.url.path =~ "/invoke"
+      refute Map.has_key?(ReqLLM.Test.Helpers.json_body(invoke), "outputConfig")
+    end
+
+    test "keeps the structured_output tool for a model other than Claude when unset", %{
+      compiled_schema: compiled_schema,
+      context: context
+    } do
+      {:ok, model} = ReqLLM.model("amazon_bedrock:moonshotai.kimi-k2.5")
+
+      opts =
+        bedrock_opts(
+          operation: :object,
+          compiled_schema: compiled_schema,
+          provider_options: [anthropic_structured_output_mode: :json_schema]
+        )
+
+      {:ok, request} = AmazonBedrock.prepare_request(:object, model, context, opts)
+      body = ReqLLM.Test.Helpers.json_body(request)
+
+      assert [%{"toolSpec" => %{"name" => "structured_output"}}] = body["toolConfig"]["tools"]
+      refute Map.has_key?(body, "outputConfig")
+    end
+
+    test "applies to Claude ahead of anthropic_structured_output_mode", %{
+      compiled_schema: compiled_schema,
+      context: context
+    } do
+      {:ok, claude} = ReqLLM.model("amazon_bedrock:anthropic.claude-haiku-4-5-20251001-v1:0")
+
+      body = fn mode, anthropic_mode, provider_options ->
+        opts =
+          structured_output_opts(
+            compiled_schema,
+            mode,
+            [anthropic_structured_output_mode: anthropic_mode] ++ provider_options
+          )
+
+        {:ok, request} = AmazonBedrock.prepare_request(:object, claude, context, opts)
+        ReqLLM.Test.Helpers.json_body(request)
+      end
+
+      assert body.(:json_schema, :auto, use_converse: true)["outputConfig"]["textFormat"]["type"] ==
+               "json_schema"
+
+      assert body.(:json_schema, :auto, [])["output_config"]["format"]["type"] == "json_schema"
+
+      auto = body.(:auto, :json_schema, use_converse: true)
+      assert [%{"toolSpec" => %{"name" => "structured_output"}}] = auto["toolConfig"]["tools"]
+      refute Map.has_key?(auto, "outputConfig")
+    end
+
+    defp structured_output_opts(compiled_schema, mode, provider_options) do
+      bedrock_opts(
+        operation: :object,
+        compiled_schema: compiled_schema,
+        provider_options: [structured_output_mode: mode] ++ provider_options
+      )
+    end
+  end
+
   describe "anthropic_structured_output_mode: :json_schema" do
     setup do
       {:ok, claude} = ReqLLM.model("amazon_bedrock:anthropic.claude-haiku-4-5-20251001-v1:0")
