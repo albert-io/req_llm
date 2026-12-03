@@ -250,7 +250,7 @@ defmodule ReqLLM.Providers.AmazonBedrock.Converse do
     %{
       "textFormat" => %{
         "type" => "json_schema",
-        "structure" => %{"jsonSchema" => %{"schema" => schema}}
+        "structure" => %{"jsonSchema" => %{"name" => "structured_output", "schema" => schema}}
       }
     }
   end
